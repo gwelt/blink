@@ -22,3 +22,8 @@ Exemplary index.html user interface shows the latest cam-image and six latest vi
 Adapted for mobile devices and flavoured with some garden colours and chicken.  
 
 ![](/public/screenshot.jpg)
+
+Cloud videos are retrieved from Blink's v4 media API for the last 24 hours.
+Video event IDs are opaque strings and differ from the former v1 IDs. Media and
+thumbnail URLs are available through this proxy while the event is cached.
+For large pagination keys, Node.js 21 or later is required.

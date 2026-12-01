@@ -7,6 +7,18 @@ var config = {}; try {config=require('./config.json')} catch(err){};
 var port = process.env.PORT || config.port || 3000;
 const Blink = require('./blink.js');
 var blink = new Blink(config.username,config.password,config.hardware_id,config.accepted_age_of_data_in_seconds);
+
+const JWT = require('./../oauth/jwt.js');
+var jwt = new JWT();
+function is_trusted_user(req,res) {
+    // for a quick (sync) response...
+    if (jwt.token(req).role==undefined) {
+        // but check afterwards which includes public-key-updates if needed
+        jwt.token_async(req,res,(token)=>{});
+        return false;
+    } else {return true}
+}
+
 server.listen(port, function () { console.log('\x1b[44m SERVER LISTENING ON PORT '+port+' \x1b[0m'); blink_init(); });
 
 setInterval(()=>{blink.GET_INDEX(()=>{})},60000*30); // GET_INDEX every 30 minutes //
@@ -41,7 +53,7 @@ app.use('(/blink)?/api', function(req,res) {
 			break;
 
 		case 'logout':
-			if (getcookie(req).OAuthID) {
+			if (is_trusted_user(req,res)) {
 				blink.LOGOUT((r)=>{
 					res.set('Content-Type','application/json'); res.end(r);
 				});
@@ -49,7 +61,7 @@ app.use('(/blink)?/api', function(req,res) {
 			break;
 
 		case 'get_index':
-			if (getcookie(req).OAuthID) {
+			if (is_trusted_user(req,res)) {
 				blink.GET_INDEX((r)=>{
 					res.set('Content-Type','application/json'); res.end(r);
 				},req.body.force);
@@ -58,7 +70,7 @@ app.use('(/blink)?/api', function(req,res) {
 			break;
 
 		case 'update_cam':
-			if (getcookie(req).OAuthID) {
+			if (is_trusted_user(req,res)) {
 				blink.UPDATE_CAM(req.body.cam_id,undefined,(r)=>{
 					res.set('Content-Type','application/json'); res.end(r);
 				});
@@ -66,7 +78,7 @@ app.use('(/blink)?/api', function(req,res) {
 			break;
 
 		case 'capture_video':
-			if (getcookie(req).OAuthID) {
+			if (is_trusted_user(req,res)) {
 				blink.CAPTURE_VIDEO(req.body.cam_id,undefined,(r)=>{
 					res.set('Content-Type','application/json'); res.end(r);
 				});
@@ -201,4 +213,36 @@ function prompt (question,preferred_value,isPassword,callback) {
 	};
 };
 
-function getcookie(req) {return {'OAuthID':'test'}}
+//function getcookie(req) {return {'OAuthID':'test'}}
+/*
+function getcookie(req) { 
+	if (config.test) {return {'OAuthID':'test'}} else {
+		const { headers: {cookie} } = req; return (cookie||'').split(';').reduce((res,item) => { const data = item.trim().split('='); return { ...res, [data[0]] : data[1] }; }, {}); 
+	}
+} 
+*/
+function log_to_waechterlog (req) {
+	if (config.test) {return} else {
+		let d=new Date(Date.now());
+		let dt=d.getTime()+'|'+d.getDate().toString().padStart(2,'0')+'|'+d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0')+':'+d.getSeconds().toString().padStart(2,'0');
+		let h=req.headers;
+		let o=new Object;
+		o.date=dt;
+		o.res=200; //req.statuscode;
+		//o.oauth=getcookie(req).OAuthID; // req.oauth?req.oauth.email:undefined;
+		o.oauth=jwt.token(req).email;
+		o.req='BLINK_get_index'; // req.params.f;
+		o.ip=(h['x-real-ip']||'(rA)'+req.connection.remoteAddress);
+	  	if (h['referer']) {
+	  		let urlp=require("url").parse(h['referer']);
+			o.ref=urlp.hostname+urlp.pathname;
+	  	} 
+		fetch('http://localhost:3007/waechterlog', { // DISK
+			method: 'post',
+			body:    JSON.stringify(o),
+			headers: { 'Content-Type': 'application/json' }
+		})
+		.catch(err => {console.error('LOG-POST: '+err); return;})
+		.then(res => res.text());
+	}
+}
